@@ -160,8 +160,9 @@ def minutes_since_last_record(folder, now):
 def main(folder, now):
     try:
         record(folder, now)
-    except Exception as error:  # 网站偶尔不通很正常，这一趟没录到就算了
+    except Exception as error:  # 接口偶尔不通，或者拒绝，很正常。报个错，接力过两分钟会再来一趟
         print("这一趟没录到：", error)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
