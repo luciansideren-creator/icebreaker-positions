@@ -1,0 +1,30 @@
+name: 看门
+
+# 接力万一断了，由它接上。它靠 GitHub 自带的定时，几小时才响一次，当保险够用。
+on:
+  schedule:
+    - cron: "7 * * 1-5,12 *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # 只用来重新叫起接力
+    steps:
+      - uses: actions/checkout@v7
+      - name: 多久没录到了
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          minutes=$(python3 record.py . --minutes-since-last)
+          echo "上一次录到是 ${minutes} 分钟以前"
+          if [ "$minutes" -gt 50 ]; then gh workflow run record.yml --repo "$GITHUB_REPOSITORY"; fi
+          if [ "$minutes" -gt 360 ]; then
+            echo "::error::6 小时以上没录到了，去看看接力是不是断了，或者接口改版了"
+            exit 1
+          fi

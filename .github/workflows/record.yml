@@ -1,0 +1,75 @@
+name: 录船位
+
+# 接力：录完一趟，就叫下一趟；下一趟先等 29 分钟，再录。
+# 不用 GitHub 自带的定时，它常常隔几小时才响一次。
+# 等多久，在 Settings → Environments → half-hour → Wait timer 里改。等的时候不占机器。
+on:
+  workflow_dispatch: # 在 Actions 页面点 Run workflow，会马上录一趟
+    inputs:
+      since:
+        description: 接力用的，手动点的时候空着
+        default: ""
+  push:
+    branches: [main]
+    paths: [.github/workflows/record.yml, record.py] # 改了脚本就马上录一趟，好知道改没改坏
+
+permissions: {}
+
+concurrency:
+  group: record # 同一时间只有一条接力
+  cancel-in-progress: false
+
+jobs:
+  wait:
+    if: inputs.since != ''
+    runs-on: ubuntu-slim
+    environment: half-hour
+    timeout-minutes: 5
+    steps:
+      - name: 看看真的等够了没有
+        env:
+          SINCE: ${{ inputs.since }}
+        run: |
+          waited=$(( ($(date +%s) - SINCE) / 60 ))
+          echo "等了 ${waited} 分钟"
+          if [ "$waited" -lt 20 ]; then
+            echo "::error::没等够就放行了，接力先停。去 Settings → Environments → half-hour，把 Wait timer 设成 29"
+            exit 1
+          fi
+
+  record:
+    needs: wait
+    if: ${{ !cancelled() && needs.wait.result != 'failure' }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: write # 只用来把表存回来
+    steps:
+      - uses: actions/checkout@v7
+      - name: 查位置，写进当天的表
+        run: python3 record.py .
+      - name: 存回去
+        run: |
+          git add data cargo icebreakers.csv
+          if git diff --cached --quiet; then echo "没有新位置"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "船位 $(date -u +'%F %H:%M') UTC"
+          git push -q || { git pull -q --rebase && git push -q; }
+
+  next:
+    needs: record
+    if: ${{ !cancelled() && needs.record.result != 'skipped' }} # 这趟没录成，也要叫下一趟
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write # 只用来叫下一趟
+    steps:
+      - name: 叫下一趟（6 到 11 月没有冰，不叫）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$(date -u +%m)" in
+            06|07|08|09|10|11) echo "夏天不录，接力到这里停" ;;
+            *) gh workflow run record.yml --repo "$GITHUB_REPOSITORY" -f since="$(date +%s)" ;;
+          esac
