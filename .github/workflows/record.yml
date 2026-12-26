@@ -71,5 +71,9 @@ jobs:
         run: |
           case "$(date -u +%m)" in
             06|07|08|09|10|11) echo "夏天不录，接力到这里停" ;;
-            *) gh workflow run record.yml --repo "$GITHUB_REPOSITORY" -f since="$(date +%s)" ;;
+            *) for wait in 0 15 45 120; do # 没叫成就等一会儿再叫，一共试 4 次
+                 sleep "$wait"
+                 if gh workflow run record.yml --repo "$GITHUB_REPOSITORY" -f since="$(date +%s)"; then exit 0; fi
+               done
+               exit 1 ;;
           esac
